@@ -13,6 +13,7 @@ Command-line options:
     verify      Verify FastAnsatz against the Qiskit implementation.
     pauli       Compute Pauli-term counts.
     paramshift  Use parameter-shift gradients.
+    ring        Use ring-entangling ansatz instead of ladder connectivity.
 """
 
 import sys, time, numpy as np
@@ -20,16 +21,24 @@ import pandas as pd
 from shell_mesh import build_mesh
 from shell_operator import build_operators, initial_state
 from shell_reference import evolve, quantities
-from vqite import QAnsatz, pauli_op
-from vqite import FastAnsatz, fit_state, run_vqite
+from vqite import (
+    QAnsatz,
+    QAnsatzRing,
+    FastAnsatz,
+    FastAnsatzRing,
+    pauli_op,
+    fit_state,
+    run_vqite,
+)
 
 VERIFY = "verify" in sys.argv
 COUNT_PAULIS = "pauli" in sys.argv
+USE_RING = "ring" in sys.argv
 
 DS, RCOND = 0.005, 1e-6
 meshes = [(8, 16)] if "quick" in sys.argv else [(8, 16), (16, 32), (32, 64)]
 depths = [1, 2, 4, 8]
-cols = ["beta","nq","L","n_params","cx_count","depth","runtime_fit",
+cols = ["ansatz", "beta","nq","L","n_params","cx_count","depth","runtime_fit",
 "runtime_vqite", "runtime_total", "init_fidelity","pauli_terms","s",
         "heat_ref","heat_vqite","err_heat","norm_ref","norm_vqite","err_norm","fidelity_vs_exact"]
 
@@ -45,7 +54,18 @@ def main():
                 nterms = np.nan
                 
             for L in depths:
-                t0 = time.time(); qa = QAnsatz(nq, L); st = qa.stats(); fa = FastAnsatz(nq, L)
+                t0 = time.time() 
+                if USE_RING:
+                    qa = QAnsatzRing(nq, L)
+                    fa = FastAnsatzRing(nq, L)
+                    ansatz_name = "ring"
+                else:
+                    qa = QAnsatz(nq, L)
+                    fa = FastAnsatz(nq, L)
+                    ansatz_name = "ladder"
+                
+                st = qa.stats()
+
                 t_fit0 = time.perf_counter()
                 th, F = fit_state(fa, psi0)
                 runtime_fit = time.perf_counter() - t_fit0
@@ -70,6 +90,7 @@ def main():
                     ex = evolve(S, psi0, s); hr, nrr = quantities(X, m, psi0, ex)
                     hv, _ = quantities(X, m, psi0, n0*nr*phi); fid = abs(phi @ ex)/np.linalg.norm(ex)
                     rows.append([
+                        ansatz_name,
                         beta,
                         nq,
                         L,
@@ -106,16 +127,22 @@ def main():
     )
     
     print(df.head())
-    print(f"\nDataframe shape: {df.shape}")
+    print(f"Dataframe shape: {df.shape}")
+    
+    filename = (
+    "results_ring.csv"
+    if USE_RING
+    else "results_vqite.csv"
+    )
     
     df.to_csv(
-        "results_vqite.csv",
+        filename,
         index=False
     )
     
     print(
-        f"\nSaved {len(df)} rows "
-        "to results_vqite.csv"
+        f"Saved {len(df)} rows "
+        f"to {filename}"
     )
     
 if __name__ == "__main__":

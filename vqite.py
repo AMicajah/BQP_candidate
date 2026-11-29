@@ -47,6 +47,40 @@ class QAnsatz:
         ops = dict(tc.count_ops())
         return dict(depth=tc.depth(), cx=ops.get("cx", 0), total=sum(ops.values()), ops=ops)
 
+class QAnsatzRing:
+    def __init__(self, nq, L):
+        self.nq, self.L, self.p = nq, L, nq*(L+1)
+        self.theta = ParameterVector("t", self.p)
+        t = np.array(self.theta, dtype=object).reshape(L+1, nq)
+        qc = QuantumCircuit(nq)
+        for l in range(L+1):
+            for q in range(nq):                     # Remeber Little Endian convention:
+                qc.ry(t[l, q], nq-1-q)              # logical q -> Qiskit qubit nq-1-q
+            if l < L:
+                for q in range(nq-1):
+                    qc.cx(
+                        nq-1-q,
+                        nq-2-q
+                    )
+                
+                qc.cx(
+                    0,
+                    nq-1
+                )         # logical q -> q+1
+        self.qc = qc
+    def bound(self, th):
+        return self.qc.assign_parameters({self.theta[i]: float(th[i]) for i in range(self.p)})
+    def state(self, th):
+        return Statevector(self.bound(th)).data.real
+    def shifted(self, th, i, d):
+        t = th.copy(); t[i] += d; return self.state(t)
+    def stats(self, seed=0):
+        # Gate counts / depth after transpiling to a typical native gate set.
+        th = np.random.default_rng(seed).uniform(0.3, 2.8, self.p)
+        tc = transpile(self.bound(th), basis_gates=["rz", "sx", "x", "cx"], optimization_level=1)
+        ops = dict(tc.count_ops())
+        return dict(depth=tc.depth(), cx=ops.get("cx", 0), total=sum(ops.values()), ops=ops)
+
 def pauli_op(S, tol=1e-10):
     # S as a SparsePauliOp. len(op) -> number of Pauli terms.
     return SparsePauliOp.from_operator(S.toarray()).simplify(atol=tol)
@@ -78,6 +112,24 @@ class FastAnsatz:
         # phi, and V[:, i] = phi(theta + pi e_i)
         R = self.batch(th, np.pi); return R[-1], R[:-1].T
 
+class FastAnsatzRing(FastAnsatz):
+
+    def __init__(self, nq, L):
+
+        super().__init__(nq, L)
+
+        idx = np.arange(self.N)
+
+        ring = idx.copy()
+
+        control_bit = idx & 1
+
+        ring = ring ^ (
+            control_bit << (nq - 1)
+        )
+
+        self.cx.append(ring)
+    
 def fit_state(ans, target, starts=3, maxiter=300, seed=0):
     t = target/np.linalg.norm(target); rng = np.random.default_rng(seed); best = None
     def fg(th):
