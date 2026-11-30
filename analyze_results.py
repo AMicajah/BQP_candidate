@@ -1,19 +1,30 @@
+import sys
 import pandas as pd
 import matplotlib.pyplot as plt
 
-df = pd.read_csv("results_qiskit.csv")
+SHOW_ALL = len(sys.argv) == 1
+
+SHOW_LADDER = SHOW_ALL or "ladder" in sys.argv
+SHOW_COMPARE = SHOW_ALL or "compare" in sys.argv
+
+SHOW_HEAT = SHOW_ALL or "heat" in sys.argv
+SHOW_FIDELITY = SHOW_ALL or "fidelity" in sys.argv
+SHOW_RUNTIME = SHOW_ALL or "runtime" in sys.argv
+
+ladder = pd.read_csv("results_vqite.csv")
+ring = pd.read_csv("results_ring.csv")
 
 BETAS = [0.0, 0.2]
 TIMES = [0.1, 1.0]
 
-def get_subset(beta, s):
-    return df[
+def get_subset(df, beta, s):
+    return ladder[
         (df["beta"] == beta)
         & (df["s"] == s)
     ]
 
 
-def plot_metric(beta, column, ylabel,
+def plot_metric(df, beta, column, ylabel,
                 title_prefix,
                 logy=False,
                 s=None):
@@ -26,7 +37,7 @@ def plot_metric(beta, column, ylabel,
             & (df["s"] == 1.0)
         ]
     else:
-        sub = get_subset(beta, s)
+        sub = get_subset(df, beta, s)
 
     for nq in sorted(sub["nq"].unique()):
 
@@ -60,39 +71,179 @@ def plot_metric(beta, column, ylabel,
     plt.legend()
     plt.tight_layout()
     
-# Figure 1: Heat Error vs Depth
-for beta in BETAS:
-    for s in TIMES:
+if SHOW_LADDER and SHOW_HEAT:
+    # Figure 1: Heat Error vs Depth
+    for beta in BETAS:
+        for s in TIMES:
+    
+            plot_metric(
+                ladder, 
+                beta,
+                s=s,
+                column="err_heat",
+                ylabel="Heat Fraction Error",
+                title_prefix="Heat Error vs Depth",
+                logy=True,
+            )
 
-        plot_metric(
-            beta,
-            s=s,
-            column="err_heat",
-            ylabel="Heat Fraction Error",
-            title_prefix="Heat Error vs Depth",
-            logy=True,
+if SHOW_LADDER and SHOW_FIDELITY:
+    # Figure 2: Fidelity vs Depth
+    for beta in BETAS:
+        for s in TIMES:
+    
+            plot_metric(
+                ladder,
+                beta,
+                s=s,
+                column="fidelity_vs_exact",
+                ylabel="Fidelity",
+                title_prefix="Fidelity vs Depth"
+            )
+if SHOW_LADDER and SHOW_RUNTIME:
+    # Figure 3: Runtime vs Depth
+    for beta in BETAS:
+            plot_metric(
+                ladder,
+                beta,
+                s=None,
+                column="runtime_total",
+                ylabel="Runtime (s)",
+                title_prefix="Runtime vs Depth"
+            )
+
+if SHOW_COMPARE and SHOW_HEAT:
+    # Comparison Plot 1: Heat Error Comparison Ring vs Ladder
+    for beta in BETAS:
+        for s in TIMES:
+    
+            plt.figure(figsize=(7, 5))
+    
+            for nq in sorted(ladder["nq"].unique()):
+    
+                tmp_l = ladder[
+                    (ladder["beta"] == beta)
+                    & (ladder["s"] == s)
+                    & (ladder["nq"] == nq)
+                ]
+    
+                tmp_r = ring[
+                    (ring["beta"] == beta)
+                    & (ring["s"] == s)
+                    & (ring["nq"] == nq)
+                ]
+    
+                plt.semilogy(
+                    tmp_l["L"],
+                    tmp_l["err_heat"],
+                    "o-",
+                    label=f"Ladder {nq} qubits"
+                )
+    
+                plt.semilogy(
+                    tmp_r["L"],
+                    tmp_r["err_heat"],
+                    "s--",
+                    label=f"Ring {nq} qubits"
+                )
+    
+            plt.xlabel("Ansatz Depth L")
+            plt.ylabel("Heat Fraction Error")
+            plt.title(
+                f"Ring vs Ladder Heat Error\n"
+                f"beta={beta}, s={s}"
+            )
+    
+            plt.legend()
+            plt.tight_layout()
+
+
+if SHOW_COMPARE and SHOW_FIDELITY:
+    # Comparison Plot 2: Fidelity vs Exact for Ladder and Ring Ansatz
+    for beta in BETAS:
+        for s in TIMES:
+    
+            plt.figure(figsize=(7,5))
+    
+            for nq in sorted(ladder["nq"].unique()):
+    
+                tmp_l = ladder[
+                    (ladder["beta"] == beta)
+                    & (ladder["s"] == s)
+                    & (ladder["nq"] == nq)
+                ]
+    
+                tmp_r = ring[
+                    (ring["beta"] == beta)
+                    & (ring["s"] == s)
+                    & (ring["nq"] == nq)
+                ]
+    
+                plt.plot(
+                    tmp_l["L"],
+                    tmp_l["fidelity_vs_exact"],
+                    "o-",
+                    label=f"Ladder {nq}q"
+                )
+    
+                plt.plot(
+                    tmp_r["L"],
+                    tmp_r["fidelity_vs_exact"],
+                    "s--",
+                    label=f"Ring {nq}q"
+                )
+    
+            plt.xlabel("Ansatz Depth")
+            plt.ylabel("Fidelity")
+            plt.title(
+                f"Ring vs Ladder Fidelity\n"
+                f"beta={beta}, s={s}"
+            )
+    
+            plt.legend()
+            plt.tight_layout()
+
+if SHOW_COMPARE and SHOW_RUNTIME:
+    # Comparison Plot 3: Runtime Ring vs Ladder
+    for beta in BETAS:
+    
+        plt.figure(figsize=(7,5))
+    
+        for nq in sorted(ladder["nq"].unique()):
+    
+            tmp_l = ladder[
+                (ladder["beta"] == beta)
+                & (ladder["s"] == 1.0)
+                & (ladder["nq"] == nq)
+            ]
+    
+            tmp_r = ring[
+                (ring["beta"] == beta)
+                & (ring["s"] == 1.0)
+                & (ring["nq"] == nq)
+            ]
+    
+            plt.plot(
+                tmp_l["L"],
+                tmp_l["runtime_total"],
+                "o-",
+                label=f"Ladder {nq}q"
+            )
+    
+            plt.plot(
+                tmp_r["L"],
+                tmp_r["runtime_total"],
+                "s--",
+                label=f"Ring {nq}q"
+            )
+    
+        plt.xlabel("Ansatz Depth")
+        plt.ylabel("Runtime (s)")
+        plt.title(
+            f"Runtime Comparison\n"
+            f"beta={beta}"
         )
-
-# Figure 2: Fidelity vs Depth
-for beta in BETAS:
-    for s in TIMES:
-
-        plot_metric(
-            beta,
-            s=s,
-            column="fidelity_vs_exact",
-            ylabel="Fidelity",
-            title_prefix="Fidelity vs Depth"
-        )
-
-# Figure 3: Runtime vs Depth
-for beta in BETAS:
-        plot_metric(
-            beta,
-            s=None,
-            column="runtime_total",
-            ylabel="Runtime (s)",
-            title_prefix="Runtime vs Depth"
-        )
-
+    
+        plt.legend()
+        plt.tight_layout()
+        
 plt.show()
