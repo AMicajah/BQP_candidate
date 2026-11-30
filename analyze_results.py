@@ -1,13 +1,18 @@
 import sys
+import os
+import re
 import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
 
 SHOW_ALL = len(sys.argv) == 1
 
 SHOW_LADDER = SHOW_ALL or "ladder" in sys.argv
 SHOW_COMPARE = SHOW_ALL or "compare" in sys.argv
+SHOW_TABLE = SHOW_ALL or "table" in sys.argv
 
 SHOW_HEAT = SHOW_ALL or "heat" in sys.argv
+SHOW_NORM = SHOW_ALL or "norm" in sys.argv
 SHOW_FIDELITY = SHOW_ALL or "fidelity" in sys.argv
 SHOW_RUNTIME = SHOW_ALL or "runtime" in sys.argv
 
@@ -85,7 +90,7 @@ if SHOW_LADDER and SHOW_HEAT:
                 title_prefix="Heat Error vs Depth",
                 logy=True,
             )
-
+    
 if SHOW_LADDER and SHOW_FIDELITY:
     # Figure 2: Fidelity vs Depth
     for beta in BETAS:
@@ -111,6 +116,19 @@ if SHOW_LADDER and SHOW_RUNTIME:
                 title_prefix="Runtime vs Depth"
             )
 
+if SHOW_LADDER and SHOW_NORM:
+    # Figure 4: Norm Retention vs Depth
+    for beta in BETAS:
+        for s in TIMES:
+            plot_metric(
+                ladder,
+                beta,
+                s=s,
+                column="err_norm",
+                ylabel="Norm Retention Error",
+                title_prefix="Norm Error vs Depth"
+            )
+            
 if SHOW_COMPARE and SHOW_HEAT:
     # Comparison Plot 1: Heat Error Comparison Ring vs Ladder
     for beta in BETAS:
@@ -155,7 +173,6 @@ if SHOW_COMPARE and SHOW_HEAT:
     
             plt.legend()
             plt.tight_layout()
-
 
 if SHOW_COMPARE and SHOW_FIDELITY:
     # Comparison Plot 2: Fidelity vs Exact for Ladder and Ring Ansatz
@@ -247,3 +264,74 @@ if SHOW_COMPARE and SHOW_RUNTIME:
         plt.tight_layout()
         
 plt.show()
+
+if SHOW_COMPARE and SHOW_NORM:
+    # Comparison Plot 4: Norm Error Comparison Ring vs Ladder
+    for beta in BETAS:
+        for s in TIMES:
+    
+            plt.figure(figsize=(7, 5))
+    
+            for nq in sorted(ladder["nq"].unique()):
+    
+                tmp_l = ladder[
+                    (ladder["beta"] == beta)
+                    & (ladder["s"] == s)
+                    & (ladder["nq"] == nq)
+                ]
+    
+                tmp_r = ring[
+                    (ring["beta"] == beta)
+                    & (ring["s"] == s)
+                    & (ring["nq"] == nq)
+                ]
+    
+                plt.semilogy(
+                    tmp_l["L"],
+                    tmp_l["err_norm"],
+                    "o-",
+                    label=f"Ladder {nq} qubits"
+                )
+    
+                plt.semilogy(
+                    tmp_r["L"],
+                    tmp_r["err_norm"],
+                    "s--",
+                    label=f"Ring {nq} qubits"
+                )
+    
+            plt.xlabel("Ansatz Depth L")
+            plt.ylabel("Norm Retention Error")
+            plt.title(
+                f"Ring vs Ladder Norm Error\n"
+                f"beta={beta}, s={s}"
+            )
+    
+            plt.legend()
+            plt.tight_layout()
+
+if SHOW_TABLE:
+    # Table 1: classical baseline runtimes (mean over s = 0.1 and 1.0)
+    ref = pd.read_csv("reference_benchmark.csv")
+
+    t1 = (
+        ref.groupby(["beta", "mesh", "vertices"], as_index=False)["runtime"]
+        .mean()
+        .sort_values(["beta", "vertices"])
+    )
+    t1["qubits"] = np.log2(t1["vertices"]).round().astype(int)
+
+    lines = [r"\hline $\beta$ & Mesh & Vertices & Qubits & Runtime (s)\\", r"\hline"]
+    prev_beta = None
+    for _, r in t1.iterrows():
+        if prev_beta is not None and r["beta"] != prev_beta:
+            lines.append(r"\hline")
+        prev_beta = r["beta"]
+        mesh = r["mesh"].replace("x", r"$\times$")
+        lines.append(
+            f"{r['beta']:.1f} & {mesh} & {int(r['vertices'])} & "
+            f"{r['qubits']} & {r['runtime']:.6f} \\\\"
+        )
+    lines.append(r"\hline")
+
+    print("\n".join(lines))
